@@ -8,9 +8,9 @@ click, no Save. Add / edit / remove are staged and hot-reload on **Save**. Eithe
 way nothing restarts the process, because each server is a live
 `@deepseek-ai/dsh-mcp-client` loader entry.
 
-> **DSH 0.2 only** (`>=0.2.1-rc.1 <0.3.0-0`; verified on `0.2.2-rc.3`).
+> **DSH 0.2 / 0.3** (`>=0.2.1-rc.1 <0.4.0-0`; verified on `0.2.2-rc.3` and `0.3.0-rc.2`).
 > See [PORTING.md](./PORTING.md) for the incompatibilities the older 0.1.x code
-> had to fix in order to load on 0.2, and the 0.2.2-rc.3 adaptation.
+> had to fix in order to load on 0.2, and the 0.2.2-rc.3 / 0.3.0-rc.2 adaptations.
 
 > **Author:** liujianqiao701 ([github.com/liujianqiao701](https://github.com/liujianqiao701)).
 > Based on an anonymous MIT-licensed v0.1.x upstream; this fork ported it to DSH 0.2

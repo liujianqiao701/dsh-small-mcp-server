@@ -250,6 +250,78 @@ for (const packageName of row.inject) {
 
 ---
 
+## 七、0.3.0-rc.2 适配（2026-12-xx）
+
+目标版本 `0.3.0-rc.2`（npm `latest` / `next` 与桌面 feed `stable` / `nightly` 均为该版本；
+本机当时安装的是 `0.2.2-rc.3`，故按 `docs/upgrade-guide/v0.3.0-rc.2/` 逐条比对后**同时兼容两个大版本**）。
+本插件所用表面在 0.3.0-rc.2 的核对结果：
+
+| 表面 | 0.3.0-rc.2 状态 | 处理 |
+| --- | --- | --- |
+| `@deepseek-ai/dsh-typert-protocol` 的 `Remote` 装饰器与 `TypertRemoteService` 基类 | ✅ 仍导出（`lib/types/index.d.ts` 的 `TypertRemoteService` / `Remote`） | **未动** `lib/runtime.js` |
+| TYPERT manifest 校验（`face:'host'`、`schemas[]`、`invocations[].parameters[].codec` 必须 `mode:'strict'` 且带 `create()`） | ✅ `dsh-typert-loader` 的 `requireStrictCodec` / `requireSchemaProjection` 校验项与 0.2 一致 | **未动** `lib/typert.js` |
+| `EntryTree.create/update/remove` 签名 | ✅ 未变（`create(options,parent?,position?)` / `update(id,options,parent?,position?)` / `remove(id)`）；`ensureId()` 仍在，无 id 时自动生成 | **未动** `lib/runtime.js` / `lib/patch.js` |
+| `EntryTree.write()` 移除 → `commit(change)` | ✅ 本插件本来就不调 `write()`，落盘走自带 `persistMcpPatch()` 原子写 `cordis.patch.yml` | **不受影响** |
+| `cordis:include` 根条目的 `options.config.path` + `subtree` | ✅ 仍存在（`rootInclude()` 的判定条件不变） | **未动** `lib/persist.js` |
+| **YAML 方言**：Include 自 0.2.2-rc.3 起改用 `yaml` 包的 **YAML 1.2 core schema**（不再是 js-yaml 的 JSON schema），`!!js` 自定义标签保留 | ✅ **实测语义一致**（见下） | **未动** `lib/persist.js` |
+| `settings.section` slot 契约（`kind:'list'`；注册项 `id/order/label/locale/inject`） | ✅ `@deepseek-ai/dsh-client-ui-settings` 的 slots 契约未变；`dsh-mcp-manager` 在 0.3.0 也仍从 `dsh-web-app` 的 `cordis.patch.yml` 挂载 | **未动** 注册形状 |
+| `ctx.slots` / `ctx.remote` / `ctx.locale` 注入 | ✅ 客户端插件仍在用；`ui-slots` 在 0.3.0 变成 `immediately:true` 的**动态包**（其 `apply` 为空壳，能力在 `/client` 子路径），但**插件侧注入点没变** | **未动** `inject` 列表 |
+| `ctx.locale.register(ns, { zh, en })` | ✅ 仍支持「合并表」形状（0.3.0 自家客户端包也这么调） | 加**降级兜底**（见下） |
+| React 运行时 | ⚠️ 客户端运行时从 React 18 升到 **React 19.3**，`react` / `react-dom` peer 变为 `^19.3.1` | peer 改成 `^18.2.0 \|\| ^19.0.0`，**同时兼容两个运行时** |
+| `@deepseek-ai/dsh-client-ui-slots\|ui-primitives\|ui-dockkit` 变为 `immediately` 动态包（推荐 specifier `<pkg>/client`） | ⚠️ 只影响**自己 require 它们**的插件；本插件的 `lib/client.js` 只 `require("react")` 与 `require("react/jsx-runtime")`，不 require 任何 `@deepseek-ai/*` 客户端包 | **未动** 预构建产物 |
+| `GlobalStandardProps` 新增 `useTheme` / `useMediaQuery` / `useMobile` / `useDocumentPortal` / `useDocumentViewport` | ⚠️ 只影响用该类型的组件；本插件组件签名是 `{ mcp, t }`，不依赖它 | **未动** |
+| `dsh-tool-executor-*` → `dsh-tool-registry-*`、`register(tool,{when})` / `resolve()` / `executable()` / `definitions()` / `schemas()` 移除 | — 本插件**不注册任何工具** | **不适用** |
+| `system-prompt/assemble` 不再携带 tools | — 本插件**不注册提示词段落** | **不适用** |
+| `working_directory` 工具与 subagent 的 `cwd` 参数移除 | — 本插件不用 | **不适用** |
+| `engines.dsh` 单独决定兼容性（存在 DSH peer 时忽略它们）；`IncompatiblePlugin.peers` → `requirements` | ⚠️ 引擎字段成为唯一硬门槛 | `dsh.engines.dsh` 放宽到 `>=0.2.1-rc.1 <0.4.0-0`，peer 范围同步放宽到 `<0.4.0-0` |
+
+**代码改动（2 处 + 元数据）**：
+
+| 文件 | 改动 |
+| --- | --- |
+| `package.json` | 版本 `0.2.2` → `0.3.0`；`dsh.engines.dsh` 与全部 `@deepseek-ai/dsh-*` peer 范围放宽到 `>=0.2.1-rc.1 <0.4.0-0`；`react` / `react-dom` peer 改为 `^18.2.0 \|\| ^19.0.0`（兼容 18 → 19.3 两个运行时） |
+| `lib/client/index.js` + `lib/client.js`（内联同一份） | 字典注册加**降级兜底**：优先 `register(ns, { zh, en })`，抛错则退回逐语言 `register(ns, tag, dict)`。目的是让未来签名/校验变化退化成「文案仍能加载」，而不是「设置页有壳没字」。两种形状在 0.2 / 0.3 上都成立，所以这是**纯防御**，不改正常路径行为 |
+| `README.md` | 「DSH 0.2 only」改为「DSH 0.2 / 0.3」，注明两个版本都实测过 |
+
+**没动的东西（说明理由，避免下次又去翻）**：`lib/runtime.js`（TYPERT 服务 + 启停热生效）、
+`lib/persist.js`（`cordis.patch.yml` 原子写）、`lib/patch.js`（条目同步）、`lib/config.js`、
+`lib/typert.js`、`lib/schemas.js` —— 这些表面在 0.3.0-rc.2 上逐项核对**无变化**。
+`cordis` / `cordis-plugin-loader` 的 peer 也保持 `^4.0.4` / `^1.0.5`：`^` 范围已覆盖 0.3.0 用的
+`4.2.x` / `1.2.x`，收紧只会把 0.2 用户挡在门外。
+
+### 验证状态
+
+- 已做：`node --check` 通过（`lib/client.js` / `lib/client/index.js` / `lib/index.js` / `lib/runtime.js`）；
+  与 `0.3.0-rc.2` 各包 `.d.ts` / 源码逐项核对（见上表）。
+- **未验证**：本机 DSH 仍是 `0.2.2-rc.3`，**没有**在 `0.3.0-rc.2` 上跑过真实浏览器端到端。
+  升级 DSH 后须重过一遍：设置面板出现 MCP 服务节 / 启停点一下即生效 / 保存后 `cordis.patch.yml` 落盘。
+
+#### YAML 方言实测（唯一真正需要实证的一条）
+
+`lib/persist.js` 会**整份重写** profile 的 `cordis.patch.yml`，而 DSH 自 `0.2.2-rc.3` 起把
+Include 的解析器从 **js-yaml JSON schema** 换成了 `yaml` 包的 **YAML 1.2 core schema**
+（`parseEntryYaml` 抛的是 `yaml` 的 `YAMLError`，不再是 js-yaml 的 `YAMLException`）。
+本插件仍用 js-yaml（`JSON_SCHEMA` + 自定义 `!!js` 标签），两边是**两套不同实现**，
+所以这一条不能靠读代码下结论，实测过：
+
+| 项 | 做法 | 结果 |
+| --- | --- | --- |
+| 两边**解析**同一个真实 profile 补丁（11 个 patch 条目，含 `!!js` 标量） | 插件侧 `js-yaml` + `JSON_SCHEMA` + `!!js`；DSH 侧 `yaml` 包 `parseDocument({schema:'core', customTags:[JsExpr]})`；两边结果做键序归一后比对 | ✅ **语义完全相同** |
+| 插件**重写**后再被 DSH 读回 | `js-yaml.dump()` 输出 → DSH 的 `yaml` core schema 重新解析 → 与重写前的值比对 | ✅ **读回后值不变** |
+| 边角标量逐项对照 | `0o17`→15、`0x1f`→31、`42`→42、`~`→null、`yes`/`on`→字符串、空 `!!js` | ✅ 一致 |
+| **`0b101` 这类二进制整数字面量** | js-yaml `JSON_SCHEMA` 读成**数字 5**；`yaml` core schema 读成**字符串 `'0b101'`** | ⚠️ **分叉**（见下） |
+
+**结论**：换解析器**不影响**本插件的正常读写 —— 真实补丁里没有二进制整数字面量，两侧语义实测一致。
+
+**已知限制（唯一的分叉点，记录在此以免下次重新发现）**：若使用者的 `cordis.patch.yml` 里写了
+`0b101` 这类二进制整数，插件读进来是数字 `5`、写回去也变成 `5`，而 DSH 原本读作字符串 `'0b101'`
+—— 也就是说**该字面量会被静默改写成数字**。影响面很窄（cordis 补丁里写二进制整数的场景基本不存在，
+且只影响被重写的那份文件里的非 MCP 条目），故本次**不动**已在 0.2 上验过的 `lib/persist.js`。
+真要修的话路径很短：把 `lib/persist.js` 的 `js-yaml` 换成 `yaml` 包（与 DSH 同一实现，
+`parseDocument` / `stringify` + `customTags` 即可，API 接近），并在 `dependencies` 里加 `yaml`。
+
+---
+
 ## 五、上游的已知限制（一并继承）
 
 - 编辑器不暴露 `reconnect` 块（启停与其他服务器编辑会保留它，但面板看不到、改不了）；

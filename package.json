@@ -1,6 +1,6 @@
 {
   "name": "dsh-small-mcp-server",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "MCP server manager in the DSH settings panel: list, add, edit, remove and toggle the dsh-mcp-client entries held by the loader. Toggling applies immediately; every other change is saved as a draft and hot-reloaded, with unsaved drafts never committed behind your back.",
   "type": "module",
   "license": "MIT",
@@ -58,7 +58,7 @@
       "patch": "./cordis.patch.yml"
     },
     "engines": {
-      "dsh": ">=0.2.1-rc.1 <0.3.0-0"
+      "dsh": ">=0.2.1-rc.1 <0.4.0-0"
     },
     "client": {
       "inject": [
@@ -72,13 +72,13 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.4",
     "@deepseek-ai/cordis-plugin-loader": "^1.0.5",
-    "@deepseek-ai/dsh-api-remotes": ">=0.2.1-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-client-locale": ">=0.2.1-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.1-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.1-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.1-rc.1 <0.3.0-0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "@deepseek-ai/dsh-api-remotes": ">=0.2.1-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-client-locale": ">=0.2.1-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.1-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.1-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.2.1-rc.1 <0.4.0-0",
+    "react": "^18.2.0 || ^19.0.0",
+    "react-dom": "^18.2.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "react": {
