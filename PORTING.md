@@ -410,3 +410,97 @@ persist(next, true);                               // 其余草稿留在本地
 - locale 键集：zh/en 各 53 键，无单边键，占位符一致，bundle 内嵌副本已同步；
 - `tools/verify-host.mjs`（真 cordis + 真 typert 校验器 + 真 McpRuntime）全部 PASS；
 - **仍未验证**：`0.2.2-rc.3` 上的真实浏览器端到端点击（需重启 DSH 后人工过一遍）。
+
+---
+
+## 八、0.4.0-rc.1 适配（2026-12-29）
+
+目标运行版本：`0.4.0-rc.1`（本机 Desktop 实测；`$DSH_INSTALL_DIR/package.json` 与
+`cordis_inspect` 的 `Runtime.getVersion` 一致）。此前 profile 里装的是 0.3.0（旧 tgz），
+启动时被拒：`incompatible-version`，`requirements` 列出 5 条 `@deepseek-ai/dsh-*` peer
+（都写着 `>=0.2.1-rc.1 <0.4.0-0`），`rows: []`。
+
+### 1. 根因：DSH 读的是包顶层 `engines.dsh`，不是 `dsh.engines.dsh`
+
+`@deepseek-ai/dsh-app-boot@0.4.0-rc.1` 的 `evaluatePluginCompatibility()`
+（`lib/types/plugin-compatibility.js`）只看 `manifest.engines.dsh`；没有它才退回逐个检查
+`@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` 的 `peerDependencies`。
+本包一直把版本范围写在 `package.json` 的 `dsh.engines.dsh` 下——运行时从未读过它。
+0.2 / 0.3 能装上是因为 peer 范围当时满足；0.4 上 peer 的 `<0.4.0-0` 不满足，而嵌套字段
+救不了，于是整包被拒。
+
+**修复**：
+
+| 文件 | 改动 |
+| --- | --- |
+| `package.json` | 版本 `0.3.0` → `0.4.0`；在**顶层** `engines` 加 `"dsh": ">=0.2.1-rc.1 <0.5.0-0"`；删掉从未被读取的 `dsh.engines`；5 条 `@deepseek-ai/dsh-*` peer 范围放宽到 `<0.5.0-0`（被旧版运行时读到时仍兼容）。`cordis`/`cordis-plugin-loader` 的 `^4.0.4` / `^1.0.5` 已覆盖 0.4 的 `4.3.0` / `1.3.0`，未动；React peer `^18.2.0 \|\| ^19.0.0` 不变 |
+
+### 2. 关联服务键：`remote.mcp` 属性访问在 0.4 会抛「without inject」
+
+DSH 0.4 的 Cordis（`@deepseek-ai/cordis@4.3.0`）把关联服务键从 `remote.<ns>` 改为
+`remote:<ns>`，并对**属性访问**做 inject 校验。本插件在 `apply()` 里自己
+`await ctx.remote.$mount(TYPERT_REMOTE)` 挂出 `mcp` 命名空间，但静态 `inject` 只有
+`["slots","remote","locale"]`——没有、也不可能有 `remote:mcp`（命名空间是运行期才挂上的）。
+因此 slot 的 `inject: () => ({ mcp: ... })` 里写 `ctx.remote.mcp` 会抛：
+
+```
+Error: cannot get property "remote:mcp" without inject
+```
+
+**修复**（`lib/client/index.js` 与打包产物 `lib/client.js` 两份同步）：新增 `mcpRemote(ctx)`，
+优先 `ctx.get("remote:mcp")`（显式按服务键取，不做关联服务的属性访问），取不到再回退
+`ctx.get("remote.mcp")`（0.2/0.3 的旧键）。三处 slot 注入改成 `mcp: mcpRemote(ctx)`。
+
+### 3. 逐项 API 核对（`0.4.0-rc.1` 各包实测）
+
+| 表面 | 0.4.0-rc.1 状态 | 处理 |
+| --- | --- | --- |
+| TYPERT host 清单（`face:'host'` / `schemas` / `invocations` / `codec.create()`） | ✅ 用 `@deepseek-ai/dsh-typert-loader@0.4.0-rc.1` 的 `validateTypertManifest()` 校验 `lib/typert.js` 的 `TYPERT`：通过，`services=mcp`、2 条 invocation | 未动 |
+| `Remote` 装饰器 / `TypertRemoteService` | ✅ 仍按 `(ctx, serviceKey)` 构造，`Remote` 裸装饰器走 `addMarkerInitializer`；用真实 `cordis@4.3.0` + `typert-protocol@0.4.0-rc.1` 构造 `McpRuntime`，`list()` 正确投影 2 条 | 未动 `lib/runtime.js` |
+| Loader EntryTree（`entries()` / `subtree` / `create()` / `update()` / `remove()`） | ✅ `cordis-plugin-loader@1.3.0` 签名不变 | 未动 `runtime.js` / `patch.js` |
+| `dsh-mcp-client` Config（`transport/serverName/command/args/env/cwd/url/headers/toolCallTimeoutMs/failOnStartupError/reconnect`） | ✅ 仍在；0.4 新增的可选项（`startupTimeoutMs` / `expandTemplates` / `toolLoading` / `oauth` / `catalogDescriptionMaxLength` 等）本面板不暴露、不改写（既有行里若已有也随 loader 保留） | 未动 `config.js` / `schemas.js` |
+| `settings.section` slot（`kind:'list'`, `scope:'root'`，注册项 `id/order/label` + 框架的 `inject`/`locale`） | ✅ 契约未变；真实页面注册成功并显示「MCP 服务」 | 未动注册形状 |
+| `ctx.locale.register(ns, { zh, en })` / `bind` | ✅ 0.4 的 `dsh-client-locale` 两种 `register` 重载都在（合并表 + 单语言） | 之前的降级兜底保留 |
+| `dsh.client` 清单（`platform` / `inject`） | ✅ `dsh-client-modules` 仍读 `dsh.client.platform`、`dsh.client.inject`，并新增可选 `external` / `immediately`；本包不需要 | 未动 |
+| `ctx.remote.$mount(contribution)` | ✅ `dsh-api-remotes` 客户端仍在用同一调用挂官方 namespace | 未动 |
+| 客户端 bundle 形状（`window.__ModuleLoader__.load({id, factory})`，只 `require("react")` / `react/jsx-runtime`） | ✅ 0.4 仍按同一方式加载；真实浏览器无插件加载报错 | 未动打包形状 |
+| Cordis 关联服务键 `:` | ⚠️ 见第 2 节 | 已迁移（带回退） |
+
+**升级指南适用性**：`docs/upgrade-guide` 从 `0.3.0-rc.2` 到 `0.4.0-rc.1` 的条目逐条看过，
+唯一命中本插件的是 `v0.4.0-alpha.1/cordis-associate-colon`（第 2 节）；其余（agent loop
+创建、timer、workspace/files、Chat 宽度、forge、session-search 等）本插件均不使用。
+
+### 4. 验证
+
+**离线**（Electron 自带 Node 读 ASAR 内的真实 0.4 包）：
+
+- `evaluatePluginCompatibility(manifest, {}, '0.4.0-rc.1')` → `undefined`（兼容）；
+  改前 manifest 返回 `incompatible`，与 profile 里被拒时一致；
+- `validateTypertManifest()` 通过；
+- 通过 `module.registerHooks` 把 `@deepseek-ai/cordis` / `@deepseek-ai/dsh-typert-protocol`
+  重定向到 0.4 真实包后 import `lib/runtime.js`：`new Context()` →
+  `ctx.provide('loader'); ctx.set('loader', fake)` → `new McpRuntime(ctx)` →
+  `ctx.mcp.list()` 返回 2 行（group 行/无关行被排除，`disabled` → `enabled:false`）；
+- `lib/` 下 16 个 `.js` 全部 `node --check` 通过。
+
+**真实 0.4.0-rc.1 浏览器端到端**（隔离 `DSH_HOME` + 隔离 profile `smoke`，端口 63421，
+不碰 desktop profile）：装 tgz 后启动 Web，Playwright（Edge）进入：
+
+1. 设置侧栏出现本插件的「MCP 服务」；
+2. 面板列出 profile 补丁里的测试 MCP 行 `smoke`，状态徽章「运行中」；
+3. 点「停用」→ **不点保存**，约 4 秒后行变「已停用」、页脚「已保存并热更新」，
+   `profiles/smoke/cordis.patch.yml` 里 `mcp-smoke` 行出现 `disabled: true`；
+4. 点「启用」→ 行回「运行中」，`disabled` 从补丁行消失；
+5. 全程浏览器控制台 0 error（修掉第 2 节的 `remote:mcp` 报错后复测）。
+
+**desktop profile**：0.4.0 安装后 `plugin_manager list_plugins` 里
+`include:dsh-small-mcp-server` 的 `fiberPhase: "active"`；客户端
+`Slots.listSubTree(root:'settings.section')` 的 occupants 里有 `id: "mcp", order: 30, active: true`。
+
+### 5. 仍未覆盖
+
+- 新面板没有暴露 0.4 新增的 `startupTimeoutMs` / `expandTemplates` / `toolLoading` / `oauth` 等字段
+  （既有行里的 `startupTimeoutMs` 会随原 config 保留，但界面上看不到、不能编辑）；
+- 0.2 / 0.3 本轮**没有**重跑真实浏览器（这次只实测 0.4.0-rc.1）；代码改动只有 `mcpRemote`
+  的回退分支与元数据，0.2/0.3 的回归依赖此前各节记录；
+- `engines.dsh` 的下界保留 `0.2.1-rc.1` 是对旧版兼容的声明，不是本轮逐个版本复测的结论。
